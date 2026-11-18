@@ -1,58 +1,374 @@
 
-from permission_data import analyse_permissions
+# -----------------------------------------
+# PERMISSIONWISE
+# FASTAPI BACKEND APPLICATION
+# -----------------------------------------
 
-# Display the PermissionWise welcome screen
-print("\n========================================")
-print("             PERMISSIONWISE")
-print("   See what changed. Know what it means.")
-print("========================================")
+from typing import List, Optional
 
-# Ask the user to enter multiple permissions
-permission_input = input(
-    "\nEnter Android permissions separated by commas: "
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+# -----------------------------------------
+# IMPORT PERMISSION ANALYSIS ENGINE
+# -----------------------------------------
+
+try:
+    from .permission_data import (
+        PERMISSIONS,
+        analyse_permissions,
+        get_permission,
+        assess_permission_risk,
+        analyse_permission_combinations,
+        get_permission_evidence,
+        compare_app_versions
+    )
+
+except ImportError:
+    from permission_data import (
+        PERMISSIONS,
+        analyse_permissions,
+        get_permission,
+        assess_permission_risk,
+        analyse_permission_combinations,
+        get_permission_evidence,
+        compare_app_versions
+    )
+
+
+# -----------------------------------------
+# FASTAPI APPLICATION
+# -----------------------------------------
+
+app = FastAPI(
+    title="PermissionWise API",
+    description=(
+        "An evidence-linked Android privacy assistant "
+        "that explains permissions, assesses privacy risks "
+        "and compares app versions."
+    ),
+    version="1.0.0"
 )
 
-# Convert the input into a list
-permission_list = permission_input.split(",")
 
-# Analyse all the permissions
-results, unknown_permissions, duplicate_permissions = analyse_permissions(permission_list)
-submitted_count = len([name for name in permission_list if name.strip()])
+# -----------------------------------------
+# REQUEST MODELS
+# -----------------------------------------
 
-print("\n========== ANALYSIS SUMMARY ==========")
-print("Total submitted:", submitted_count)
-print("Recognised:", len(results))
-print("Unknown:", len(unknown_permissions))
+class PermissionAnalysisRequest(BaseModel):
 
-# Display the analysis report
-print("\n========== ANALYSIS REPORT ==========")
+    permission_list: List[str] = Field(default_factory=list)
 
-print("Permissions found:", len(results))
-
-for permission in results:
-    print("\n------------------------------")
-    print("Name:", permission["name"])
-    print("Category:", permission["category"])
-    print("Description:", permission["description"])
-    print("Privacy Concern:", permission["privacy_concern"])
-    print("Advice:", permission["user_advice"])
-    print("Introduced in API:", permission.get("introduced_api", "Not available"))
-    print("Protection Level:", permission.get("protection_level", "Not available"))
-    print("Official Source:", permission.get("source", "Not available"))
-
-# Handle the case where no permissions are recognised
-if len(results) == 0:
-    print("No known permissions were found.")
-
-if unknown_permissions:
-    print("\n========== UNKNOWN PERMISSIONS ==========")
-
-    for permission_name in unknown_permissions:
-        print("Not found:", permission_name)
+    app_category: Optional[str] = None
 
 
-if duplicate_permissions:
-    print("\n========== DUPLICATE PERMISSIONS ==========")
+class RiskAssessmentRequest(BaseModel):
 
-    for permission_name in duplicate_permissions:
-        print("Repeated:", permission_name)
+    permission_name: str
+
+    app_category: Optional[str] = None
+
+
+class VersionComparisonRequest(BaseModel):
+
+    version_1_permissions: List[str] = Field(
+        default_factory=list
+    )
+
+    version_2_permissions: List[str] = Field(
+        default_factory=list
+    )
+
+
+# -----------------------------------------
+# ROOT ENDPOINT
+# -----------------------------------------
+
+@app.get("/")
+def home():
+
+    return {
+        "project": "PermissionWise",
+
+        "message": "Welcome to PermissionWise API",
+
+        "tagline": "See what changed. Know what it means.",
+
+        "status": "Running",
+
+        "version": "1.0.0"
+    }
+
+
+# -----------------------------------------
+# API HEALTH CHECK
+# -----------------------------------------
+
+@app.get("/health")
+def health_check():
+
+    return {
+        "status": "Healthy",
+
+        "service": "PermissionWise API",
+
+        "permission_count": len(PERMISSIONS)
+    }
+
+
+# -----------------------------------------
+# GET ALL PERMISSIONS
+# -----------------------------------------
+
+@app.get("/permissions")
+def get_all_permissions():
+
+    return {
+        "total_permissions": len(PERMISSIONS),
+
+        "permissions": PERMISSIONS
+    }
+
+
+# -----------------------------------------
+# GET INDIVIDUAL PERMISSION
+# -----------------------------------------
+
+@app.get("/permissions/{permission_name}")
+def get_single_permission(permission_name: str):
+
+    permission = get_permission(permission_name)
+
+    if permission is None:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Permission not found in PermissionWise knowledge base."
+        )
+
+    return {
+        "status": "Success",
+
+        "permission": permission_name.upper(),
+
+        "details": permission
+    }
+
+
+# -----------------------------------------
+# COMPLETE PERMISSION ANALYSIS
+# -----------------------------------------
+
+@app.post("/analyse")
+def analyse_app_permissions(request: PermissionAnalysisRequest):
+
+    permission_list = request.permission_list
+
+    app_category = request.app_category
+
+    # Analyse submitted permissions
+
+    results, unknown_permissions, duplicate_permissions = (
+        analyse_permissions(permission_list)
+    )
+
+    # Individual risk assessments
+
+    risk_assessments = []
+
+    # Evidence retrieval
+
+    evidence_results = []
+
+    # Avoid repeating detailed analysis for duplicates
+
+    displayed_permissions = set()
+
+    for permission_name in permission_list:
+
+        if not isinstance(permission_name, str):
+            continue
+
+        permission_name = permission_name.strip().upper()
+
+        if not permission_name or permission_name in displayed_permissions:
+            continue
+
+        displayed_permissions.add(permission_name)
+
+        permission = get_permission(permission_name)
+
+        if permission is None:
+            continue
+
+        # Risk assessment
+
+        risk = assess_permission_risk(
+            permission_name,
+            app_category
+        )
+
+        risk_assessments.append(risk)
+
+        # Evidence retrieval
+
+        evidence = get_permission_evidence(
+            permission_name
+        )
+
+        evidence_results.append(evidence)
+
+    # Combination analysis
+
+    combination_results = analyse_permission_combinations(
+        permission_list
+    )
+
+    # Construct response
+
+    return {
+
+        "status": "Success",
+
+        "project": "PermissionWise",
+
+        "analysis_summary": {
+
+            "total_submitted": len([
+                name for name in permission_list
+                if isinstance(name, str) and name.strip()
+            ]),
+
+            "recognised": len(results),
+
+            "unknown": len(unknown_permissions),
+
+            "duplicates": len(duplicate_permissions),
+
+            "app_category": app_category
+
+        },
+
+        "recognised_permissions": results,
+
+        "unknown_permissions": unknown_permissions,
+
+        "duplicate_permissions": duplicate_permissions,
+
+        "risk_assessments": risk_assessments,
+
+        "evidence": evidence_results,
+
+        "combination_analysis": combination_results,
+
+        "uncertainty": (
+            "These findings indicate potential privacy exposure. "
+            "They do not prove actual data access, malicious intent "
+            "or misuse of user information."
+        )
+
+    }
+
+
+# -----------------------------------------
+# INDIVIDUAL PRIVACY RISK ENDPOINT
+# -----------------------------------------
+
+@app.post("/risk")
+def assess_single_permission_risk(
+    request: RiskAssessmentRequest
+):
+
+    result = assess_permission_risk(
+        request.permission_name,
+        request.app_category
+    )
+
+    return {
+        "status": "Success",
+
+        "risk_assessment": result
+    }
+
+
+# -----------------------------------------
+# PERMISSION EVIDENCE ENDPOINT
+# -----------------------------------------
+
+@app.get("/evidence/{permission_name}")
+def retrieve_permission_evidence(permission_name: str):
+
+    permission = get_permission(permission_name)
+
+    if permission is None:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Permission not found in PermissionWise knowledge base."
+        )
+
+    evidence = get_permission_evidence(
+        permission_name
+    )
+
+    return {
+        "status": "Success",
+
+        "evidence": evidence
+    }
+
+
+# -----------------------------------------
+# PERMISSION VERSION COMPARISON
+# -----------------------------------------
+
+@app.post("/compare")
+def compare_versions(request: VersionComparisonRequest):
+
+    result = compare_app_versions(
+        request.version_1_permissions,
+        request.version_2_permissions
+    )
+
+    return result
+
+
+# -----------------------------------------
+# APPLICATION INFORMATION
+# -----------------------------------------
+
+@app.get("/about")
+def about_permissionwise():
+
+    return {
+
+        "project": "PermissionWise",
+
+        "tagline": "See what changed. Know what it means.",
+
+        "purpose": (
+            "An Android privacy assistant that explains "
+            "permissions, identifies potential privacy concerns "
+            "and compares application versions."
+        ),
+
+        "features": [
+
+            "Permission Explanation",
+
+            "Contextual Privacy Risk Assessment",
+
+            "Permission Combination Analysis",
+
+            "Evidence-linked Explanations",
+
+            "App Version Permission Comparison"
+
+        ],
+
+        "supported_languages": [
+            "English",
+            "Kannada"
+        ]
+
+    }
