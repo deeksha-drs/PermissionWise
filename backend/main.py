@@ -4,17 +4,20 @@
 # FASTAPI BACKEND APPLICATION
 # -----------------------------------------
 
-from typing import List, Optional
+import os
+from typing import Annotated, List, Optional
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 # -----------------------------------------
 # IMPORT PERMISSION ANALYSIS ENGINE
 # -----------------------------------------
 
 try:
+    from .limits import RequestLimitMiddleware
     from .permission_data import (
+        normalise_name,
         PERMISSIONS,
         analyse_permissions,
         get_permission,
@@ -25,7 +28,9 @@ try:
     )
 
 except ImportError:
+    from limits import RequestLimitMiddleware
     from permission_data import (
+        normalise_name,
         PERMISSIONS,
         analyse_permissions,
         get_permission,
@@ -50,6 +55,16 @@ app = FastAPI(
     version="1.0.0"
 )
 
+app.add_middleware(
+    RequestLimitMiddleware,
+    max_body_bytes=64 * 1024,
+    requests_per_minute=int(os.getenv("RATE_LIMIT_PER_MINUTE", "60"))
+)
+
+# Input limits, well above what one app's manifest normally needs
+Name = Annotated[str, StringConstraints(max_length=256)]
+PermissionList = Annotated[List[Name], Field(max_length=500)]
+
 
 # -----------------------------------------
 # REQUEST MODELS
@@ -57,25 +72,25 @@ app = FastAPI(
 
 class PermissionAnalysisRequest(BaseModel):
 
-    permission_list: List[str] = Field(default_factory=list)
+    permission_list: PermissionList = Field(default_factory=list)
 
-    app_category: Optional[str] = None
+    app_category: Optional[Name] = None
 
 
 class RiskAssessmentRequest(BaseModel):
 
-    permission_name: str
+    permission_name: Name
 
-    app_category: Optional[str] = None
+    app_category: Optional[Name] = None
 
 
 class VersionComparisonRequest(BaseModel):
 
-    version_1_permissions: List[str] = Field(
+    version_1_permissions: PermissionList = Field(
         default_factory=list
     )
 
-    version_2_permissions: List[str] = Field(
+    version_2_permissions: PermissionList = Field(
         default_factory=list
     )
 
@@ -149,7 +164,7 @@ def get_single_permission(permission_name: str):
     return {
         "status": "Success",
 
-        "permission": permission_name.upper(),
+        "permission": normalise_name(permission_name),
 
         "details": permission
     }
@@ -189,7 +204,7 @@ def analyse_app_permissions(request: PermissionAnalysisRequest):
         if not isinstance(permission_name, str):
             continue
 
-        permission_name = permission_name.strip().upper()
+        permission_name = normalise_name(permission_name)
 
         if not permission_name or permission_name in displayed_permissions:
             continue
@@ -367,8 +382,7 @@ def about_permissionwise():
         ],
 
         "supported_languages": [
-            "English",
-            "Kannada"
+            "English"
         ]
 
     }

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import {
   ActivityIndicator,
+  BackHandler,
   Linking,
   ScrollView,
   StyleSheet,
@@ -11,8 +12,11 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { toViewModel } from './src/analysis';
+import { resolveApiUrl, TIMEOUT_MS } from './src/config';
 
-const API_URL = 'http://127.0.0.1:8000/analyse';
+const API_URL = resolveApiUrl(process.env.EXPO_PUBLIC_API_URL, __DEV__);
 
 const TIPS = [
 
@@ -36,6 +40,15 @@ const COLORS = {
 };
 
 export default function App() {
+  return (
+    <SafeAreaProvider>
+      <PermissionWise />
+    </SafeAreaProvider>
+  );
+}
+
+function PermissionWise() {
+  const insets = useSafeAreaInsets();
   const [tab, setTab] = useState('Home');
   const [permissions, setPermissions] = useState('');
   const [message, setMessage] = useState('');
@@ -65,6 +78,16 @@ export default function App() {
     return () => clearInterval(timer);
   }, [loading]);
 
+  useEffect(() => {
+    // Android back returns to Home first; from Home it leaves the app.
+    if (tab === 'Home') return undefined;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setTab('Home');
+      return true;
+    });
+    return () => subscription.remove();
+  }, [tab]);
+
   const styles = makeStyles(c);
 
   const runAnalysis = async () => {
@@ -73,6 +96,10 @@ export default function App() {
       return;
     }
     if (loading) return;
+    if (!API_URL) {
+      setMessage('This build has no secure server address, so analysis is unavailable.');
+      return;
+    }
 
     setLoading(true);
     setMessage('');
@@ -80,29 +107,32 @@ export default function App() {
     setExpanded({});
     setTipIndex(0);
 
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
+
     try {
       const permissionList = permissions
         .split(',')
         .map((item) => item.trim().toUpperCase())
         .filter(Boolean);
-      console.log('PermissionWise API URL:', API_URL);
       const response = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          permission_list: permissionList,
-          app_category: 'social',
-        }),
+        body: JSON.stringify({ permission_list: permissionList }),
+        signal: controller.signal,
       });
 
       const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.detail || 'Unable to analyse permissions.');
+        throw new Error(typeof data.detail === 'string' ? data.detail : 'Unable to analyse permissions.');
       }
       setAnalysis(data);
     } catch (error) {
-      setMessage(`Connection failed: ${error.message}`);
+      setMessage(error.name === 'AbortError'
+        ? 'The server took too long to respond. Please try again.'
+        : `Analysis failed: ${error.message}`);
     } finally {
+      clearTimeout(timeout);
       setLoading(false);
     }
   };
@@ -119,12 +149,6 @@ export default function App() {
     if (level === 'Moderate') return c.amber;
     if (level === 'Low') return c.green;
     return c.muted;
-  };
-
-  const getRisk = (permissionName, displayName) => {
-    const risks = analysis?.risk_assessments || [];
-    return risks.find((item) => item.permission === permissionName)
-      || risks.find((item) => item.name === displayName);
   };
 
   const SectionTitle = ({ children, right }) => (
@@ -154,54 +178,38 @@ export default function App() {
     </View>
   );
 
-  const renderPermissionResults = () => {
-    const recognised = analysis?.recognised_permissions || [];
-    const unknown = analysis?.unknown_permissions || [];
-
-    const filtered = recognised.filter((item) => {
-      const name = typeof item === 'string'
-        ? item
-        : item.permission || item.name || 'Unknown permission';
-
-      const risk = getRisk(name, name);
-      const matchesSearch = name.toLowerCase().includes(search.toLowerCase());
-      const level = risk?.risk_level || risk?.risk || 'Unknown';
-      const matchesRisk = riskFilter === 'All'
-        || level.toLowerCase() === riskFilter.toLowerCase();
-
-      return matchesSearch && matchesRisk;
-    });
+  const renderPermissionResults = (view) => {
+    const filtered = view.items.filter((item) => (
+      item.name.toLowerCase().includes(search.toLowerCase())
+      && (riskFilter === 'All' || item.level === riskFilter)
+    ));
 
     return (
       <View>
         <SectionTitle right={
-          <Text style={styles.mutedText}>{recognised.length} recognised</Text>
+          <Text style={styles.mutedText}>{view.items.length} recognised</Text>
         }>
           Permission details
         </SectionTitle>
 
-        {filtered.map((item, index) => {
-          const name = typeof item === 'string'
-            ? item
-            : item.permission || item.name || 'Unknown permission';
-
-          const risk = getRisk(name, name);
-          const level = risk?.risk_level || risk?.risk || 'Unknown';
-          const isOpen = !!expanded[index];
+        {filtered.map((item) => {
+          const isOpen = !!expanded[item.id];
 
           return (
-            <View key={`${name}-${index}`} style={styles.permissionCard}>
+            <View key={item.id} style={styles.permissionCard}>
               <TouchableOpacity
                 activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: isOpen }}
                 onPress={() => setExpanded((old) => ({
                   ...old,
-                  [index]: !old[index],
+                  [item.id]: !old[item.id],
                 }))}
               >
                 <View style={styles.permissionTop}>
                   <View style={styles.permissionNameArea}>
                     <Text style={styles.permissionName} numberOfLines={2}>
-                      {name}
+                      {item.name}
                     </Text>
                     <Text style={styles.permissionHint}>
                       Tap to {isOpen ? 'hide' : 'view'} details
@@ -209,13 +217,13 @@ export default function App() {
                   </View>
                   <View style={[
                     styles.riskBadge,
-                    { backgroundColor: `${riskColor(level)}22` },
+                    { backgroundColor: `${riskColor(item.level)}22` },
                   ]}>
                     <Text style={[
                       styles.riskBadgeText,
-                      { color: riskColor(level) },
+                      { color: riskColor(item.level) },
                     ]}>
-                      {level}
+                      {item.level}
                     </Text>
                   </View>
                   <Text style={styles.chevron}>{isOpen ? '−' : '+'}</Text>
@@ -224,18 +232,20 @@ export default function App() {
 
               {isOpen && (
                 <View style={styles.expandedDetails}>
-                  <Detail
-                    title="Explanation"
-                    value={risk?.explanation || risk?.reason || item.description}
-                  />
-                  <Detail
-                    title="Why it matters"
-                    value={risk?.impact || risk?.reasoning}
-                  />
-                  <Detail
-                    title="Evidence"
-                    value={risk?.evidence || risk?.source}
-                  />
+                  <Detail title="What it allows" value={item.description} />
+                  <Detail title="Why an app might ask" value={item.possibleUse} />
+                  <Detail title="Why it matters" value={item.concern} />
+                  <Detail title="Reason for this label" value={item.reason} />
+                  <Detail title="What you can do" value={item.advice} />
+                  {item.source ? (
+                    <TouchableOpacity
+                      accessibilityRole="link"
+                      onPress={() => Linking.openURL(item.source)
+                        .catch(() => setMessage('Unable to open the documentation link.'))}
+                    >
+                      <Text style={styles.linkText}>Android documentation ↗</Text>
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
               )}
             </View>
@@ -246,13 +256,11 @@ export default function App() {
           <Text style={styles.emptyText}>No matching permissions found.</Text>
         )}
 
-        {unknown.length > 0 && (
+        {view.unknown.length > 0 && (
           <View style={styles.infoCard}>
             <Text style={styles.infoTitle}>Unrecognised permissions</Text>
-            {unknown.map((item, index) => (
-              <Text key={`${item}-${index}`} style={styles.bodyText}>
-                • {typeof item === 'string' ? item : item.permission || item.name}
-              </Text>
+            {view.unknown.map((item) => (
+              <Text key={item} style={styles.bodyText}>• {item}</Text>
             ))}
           </View>
         )}
@@ -263,12 +271,7 @@ export default function App() {
   const renderAnalysis = () => {
     if (!analysis) return null;
 
-    const recognised = analysis.recognised_permissions || [];
-    const unknown = analysis.unknown_permissions || [];
-    const assessments = analysis.risk_assessments || [];
-    const highCount = assessments.filter((item) =>
-      (item.risk_level || item.risk || '').toLowerCase() === 'high'
-    ).length;
+    const view = toViewModel(analysis);
 
     return (
       <View style={styles.resultsContainer}>
@@ -282,16 +285,16 @@ export default function App() {
 
         <View style={styles.summaryGrid}>
           <View style={styles.summaryCard}>
-            <Text style={styles.summaryNumber}>{recognised.length}</Text>
+            <Text style={styles.summaryNumber}>{view.items.length}</Text>
             <Text style={styles.summaryLabel}>Recognised</Text>
           </View>
           <View style={styles.summaryCard}>
-            <Text style={styles.summaryNumber}>{unknown.length}</Text>
+            <Text style={styles.summaryNumber}>{view.unknown.length}</Text>
             <Text style={styles.summaryLabel}>Unknown</Text>
           </View>
           <View style={styles.summaryCard}>
             <Text style={[styles.summaryNumber, { color: c.red }]}>
-              {highCount}
+              {view.highCount}
             </Text>
             <Text style={styles.summaryLabel}>High risk</Text>
           </View>
@@ -329,31 +332,27 @@ export default function App() {
           ))}
         </View>
 
-        {renderPermissionResults()}
+        {renderPermissionResults(view)}
 
-        {(analysis.permission_combinations || []).length > 0 && (
+        {view.combinations.length > 0 && (
           <View style={styles.infoCard}>
             <Text style={styles.infoTitle}>Permission combinations</Text>
-            {(analysis.permission_combinations || []).map((item, index) => (
-              <Text key={index} style={styles.bodyText}>
-                {typeof item === 'string'
-                  ? item
-                  : item.explanation || item.description || JSON.stringify(item)}
-              </Text>
+            {view.combinations.map((item) => (
+              <View key={item.title}>
+                <Text style={styles.featureTitle}>{item.title}</Text>
+                <Text style={styles.bodyText}>{item.explanation}</Text>
+                <Text style={styles.bodyText}>{item.privacy_impact}</Text>
+              </View>
             ))}
           </View>
         )}
 
-        {(analysis.uncertainty_notes || analysis.uncertainties || []).length > 0 && (
+        {view.uncertainty ? (
           <View style={styles.infoCard}>
-            <Text style={styles.infoTitle}>Uncertainty notes</Text>
-            {(analysis.uncertainty_notes || analysis.uncertainties || []).map((item, index) => (
-              <Text key={index} style={styles.bodyText}>
-                • {typeof item === 'string' ? item : item.note || item.description || JSON.stringify(item)}
-              </Text>
-            ))}
+            <Text style={styles.infoTitle}>What this does not show</Text>
+            <Text style={styles.bodyText}>{view.uncertainty}</Text>
           </View>
-        )}
+        ) : null}
       </View>
     );
   };
@@ -371,25 +370,25 @@ export default function App() {
           Understand what app permissions mean and why they matter.
         </Text>
         <ActionButton
-          title="Scan Installed Apps  →"
-          onPress={() => setTab('Scan')}
+          title="Analyse permissions  →"
+          onPress={() => setTab('Analyse')}
         />
         <Text style={styles.comingSoon}>
-          Installed-app scanning is the next development milestone.
+          Installed-app scanning is planned. For now, enter permission names.
         </Text>
       </View>
 
       <SectionTitle>Workspace</SectionTitle>
-      <View style={styles.featureCard}>
+      <TouchableOpacity style={styles.featureCard} onPress={() => setTab('Analyse')}>
         <Text style={styles.featureIcon}>⌕</Text>
         <View style={styles.featureTextArea}>
-          <Text style={styles.featureTitle}>App scanner</Text>
+          <Text style={styles.featureTitle}>Permission analysis</Text>
           <Text style={styles.featureDescription}>
-            Discover app permissions and understand their purpose.
+            Enter permission names and see what they mean.
           </Text>
         </View>
         <Text style={styles.featureArrow}>›</Text>
-      </View>
+      </TouchableOpacity>
 
       <TouchableOpacity
         style={styles.featureCard}
@@ -511,14 +510,14 @@ export default function App() {
 
   const renderCurrentScreen = () => {
     if (tab === 'Home') return renderHome();
-    if (tab === 'Scan') return renderScan();
+    if (tab === 'Analyse') return renderScan();
     if (tab === 'Compare') return renderCompare();
     return renderSettings();
   };
 
   const navItems = [
     { name: 'Home', icon: '⌂' },
-    { name: 'Scan', icon: '⌕' },
+    { name: 'Analyse', icon: '⌕' },
     { name: 'Compare', icon: '⇄' },
     { name: 'Settings', icon: '⚙' },
   ];
@@ -527,7 +526,7 @@ export default function App() {
     <View style={styles.container}>
       <StatusBar style={darkMode ? 'light' : 'dark'} />
 
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + 14 }]}>
         <View>
           <Text style={styles.brand}>
             Permission<Text style={{ color: c.green }}>Wise</Text>
@@ -549,7 +548,7 @@ export default function App() {
         {renderCurrentScreen()}
       </ScrollView>
 
-      <View style={styles.bottomNav}>
+      <View style={[styles.bottomNav, { paddingBottom: insets.bottom + 8 }]}>
         {navItems.map((item) => {
           const active = tab === item.name;
           return (
@@ -588,7 +587,6 @@ function makeStyles(c) {
     },
     header: {
       paddingHorizontal: 22,
-      paddingTop: 58,
       paddingBottom: 18,
       flexDirection: 'row',
       alignItems: 'center',
@@ -1005,7 +1003,6 @@ function makeStyles(c) {
       borderTopWidth: 1,
       borderTopColor: c.border,
       paddingTop: 9,
-      paddingBottom: 22,
       paddingHorizontal: 5,
     },
     navItem: {

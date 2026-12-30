@@ -1,0 +1,110 @@
+{
+  "status": "Success",
+  "project": "PermissionWise",
+  "analysis_summary": {
+    "total_submitted": 3,
+    "recognised": 2,
+    "unknown": 1,
+    "duplicates": 0,
+    "app_category": null
+  },
+  "recognised_permissions": [
+    {
+      "name": "Camera",
+      "category": "Device Hardware",
+      "description": "Allows an app to access the device camera.",
+      "possible_use": "Taking photos, recording videos or scanning QR codes.",
+      "privacy_concern": "Camera access may expose visual information about the user and their surroundings.",
+      "user_advice": "Check whether camera access is necessary for the app's main features.",
+      "protection_level": "dangerous",
+      "introduced_api": 1,
+      "source": "https://developer.android.com/reference/android/Manifest.permission#CAMERA"
+    },
+    {
+      "name": "Microphone",
+      "category": "Device Hardware",
+      "description": "Allows an app to capture audio using the device microphone.",
+      "possible_use": "Voice messages, calls, voice search or audio recording.",
+      "privacy_concern": "Audio can contain conversations and other sensitive information.",
+      "user_advice": "Allow microphone access only when it is needed.",
+      "protection_level": "dangerous",
+      "introduced_api": 1,
+      "source": "https://developer.android.com/reference/android/Manifest.permission#RECORD_AUDIO"
+    }
+  ],
+  "unknown_permissions": [
+    "INTERNET"
+  ],
+  "duplicate_permissions": [],
+  "risk_assessments": [
+    {
+      "permission": "CAMERA",
+      "name": "Camera",
+      "risk_level": "High",
+      "sensitivity": "Visual Information",
+      "reason": "Camera access can expose images and videos of the user and their surroundings.",
+      "protection_level": "dangerous",
+      "introduced_api": 1,
+      "source": "https://developer.android.com/reference/android/Manifest.permission#CAMERA",
+      "context_status": "Not Provided",
+      "context_message": "App category was not provided. Only the general permission risk was assessed.",
+      "assessment_method": "Rule-based comparison with the app category permission expectations.",
+      "evidence_source": "https://developer.android.com/reference/android/Manifest.permission#CAMERA",
+      "evidence_scope": "The official Android documentation provides information about the permission. The app-category relevance is based on PermissionWise prototype rules, not an official Android recommendation.",
+      "uncertainty": "This assessment identifies potential concerns. It does not establish actual permission usage or malicious intent."
+    },
+    {
+      "permission": "RECORD_AUDIO",
+      "name": "Microphone",
+      "risk_level": "High",
+      "sensitivity": "Audio Information",
+      "reason": "Microphone access can expose conversations and other private audio.",
+      "protection_level": "dangerous",
+      "introduced_api": 1,
+      "source": "https://developer.android.com/reference/android/Manifest.permission#RECORD_AUDIO",
+      "context_status": "Not Provided",
+      "context_message": "App category was not provided. Only the general permission risk was assessed.",
+      "assessment_method": "Rule-based comparison with the app category permission expectations.",
+      "evidence_source": "https://developer.android.com/reference/android/Manifest.permission#RECORD_AUDIO",
+      "evidence_scope": "The official Android documentation provides information about the permission. The app-category relevance is based on PermissionWise prototype rules, not an official Android recommendation.",
+      "uncertainty": "This assessment identifies potential concerns. It does not establish actual permission usage or malicious intent."
+    }
+  ],
+  "evidence": [
+    {
+      "permission": "CAMERA",
+      "status": "Available",
+      "official_source": "https://developer.android.com/reference/android/Manifest.permission#CAMERA",
+      "source_type": "Official Android Documentation",
+      "documented_permission": "Camera",
+      "documentation_scope": "The Android documentation is the reference for understanding this permission and its platform behaviour.",
+      "assessment_source": "PermissionWise",
+      "assessment_scope": "Privacy risk ratings and app-category relevance are generated using PermissionWise rules.",
+      "limitation": "The documentation reference does not independently prove that an app accesses or misuses user data."
+    },
+    {
+      "permission": "RECORD_AUDIO",
+      "status": "Available",
+      "official_source": "https://developer.android.com/reference/android/Manifest.permission#RECORD_AUDIO",
+      "source_type": "Official Android Documentation",
+      "documented_permission": "Microphone",
+      "documentation_scope": "The Android documentation is the reference for understanding this permission and its platform behaviour.",
+      "assessment_source": "PermissionWise",
+      "assessment_scope": "Privacy risk ratings and app-category relevance are generated using PermissionWise rules.",
+      "limitation": "The documentation reference does not independently prove that an app accesses or misuses user data."
+    }
+  ],
+  "combination_analysis": [
+    {
+      "title": "Audio-Visual Information Exposure",
+      "matched_permissions": [
+        "CAMERA",
+        "RECORD_AUDIO"
+      ],
+      "exposure_level": "Increased",
+      "explanation": "Camera and microphone permissions together can provide access to both visual and audio information.",
+      "privacy_impact": "Photos, videos and audio recordings may reveal personal activities, conversations and surroundings."
+    }
+  ],
+  "uncertainty": "These findings indicate potential privacy exposure. They do not prove actual data access, malicious intent or misuse of user information."
+}

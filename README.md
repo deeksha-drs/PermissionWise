@@ -67,7 +67,7 @@ cd PermissionWise
 Install the backend dependencies and start the server:
 
 ```bash
-python -m pip install fastapi uvicorn pytest
+python -m pip install -r backend/requirements-dev.txt
 python -m uvicorn backend.main:app --reload
 ```
 
@@ -83,7 +83,18 @@ npm install
 npx expo start
 ```
 
-Configure `EXPO_PUBLIC_API_URL` in your local environment to point to the backend `/analyse` endpoint. For physical-device testing, use a backend address reachable from your device.
+Copy `frontend/.env.example` to `frontend/.env.local` and set `EXPO_PUBLIC_API_URL` to the backend `/analyse` endpoint. Without it, development builds use `http://127.0.0.1:8000/analyse` (on a USB-connected phone, run `adb reverse tcp:8000 tcp:8000`). To reach the server over Wi-Fi, start uvicorn with `--host 0.0.0.0` on a trusted network. Release builds accept only an HTTPS address.
+
+The app now includes a native safe-area library, so rebuild an existing development build with `npx expo run:android`.
+
+### 4. Run the Tests
+
+```bash
+python -m pytest backend
+cd frontend && npm test
+```
+
+The backend limits each client to 60 requests a minute (`RATE_LIMIT_PER_MINUTE`) and rejects bodies over 64 KB.
 
 ## Development Status
 

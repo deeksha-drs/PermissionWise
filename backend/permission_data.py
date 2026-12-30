@@ -181,9 +181,19 @@ PERMISSIONS = {
 # PERMISSION RETRIEVAL
 # -----------------------------------------
 
+ANDROID_PREFIX = "ANDROID.PERMISSION."
+
+
+def normalise_name(permission_name):
+    """Upper-case short form. Only the android.permission. prefix is removed,
+    so a custom permission such as com.example.permission.CAMERA stays unknown."""
+
+    return permission_name.strip().upper().removeprefix(ANDROID_PREFIX)
+
+
 def get_permission(permission_name):
 
-    permission_name = permission_name.strip().upper()
+    permission_name = normalise_name(permission_name)
 
     return PERMISSIONS.get(permission_name)
 
@@ -201,7 +211,7 @@ def analyse_permissions(permission_list):
 
     for permission_name in permission_list:
 
-        permission_name = permission_name.strip().upper()
+        permission_name = normalise_name(permission_name)
 
         if not permission_name:
             continue
@@ -359,7 +369,7 @@ APP_PERMISSION_EXPECTATIONS = {
 
 def assess_permission_risk(permission_name, app_category=None):
 
-    permission_name = permission_name.strip().upper()
+    permission_name = normalise_name(permission_name)
 
     permission = get_permission(permission_name)
 
@@ -466,7 +476,7 @@ def assess_permission_risk(permission_name, app_category=None):
 
 def get_permission_evidence(permission_name):
 
-    permission_name = permission_name.strip().upper()
+    permission_name = normalise_name(permission_name)
 
     permission = get_permission(permission_name)
 
@@ -634,7 +644,7 @@ def analyse_permission_combinations(permission_list):
     # Normalise permission names
 
     submitted_permissions = {
-        name.strip().upper()
+        normalise_name(name)
         for name in permission_list
         if isinstance(name, str) and name.strip()
     }
@@ -681,13 +691,13 @@ def compare_app_versions(version_1_permissions, version_2_permissions):
     # Normalise permission names
 
     version_1 = {
-        name.strip().upper()
+        normalise_name(name)
         for name in version_1_permissions
         if isinstance(name, str) and name.strip()
     }
 
     version_2 = {
-        name.strip().upper()
+        normalise_name(name)
         for name in version_2_permissions
         if isinstance(name, str) and name.strip()
     }
